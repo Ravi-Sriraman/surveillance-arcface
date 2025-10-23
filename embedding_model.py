@@ -187,9 +187,6 @@ class ViTSiameseEmbedding(EmbeddingNet):
         """
         super(ViTSiameseEmbedding, self).__init__(embedding_dim)
 
-        # ViT requires 224x224 input, so we add an adaptive resize layer
-        self.resize = nn.AdaptiveAvgPool2d((224, 224))
-
         # Load pretrained ViT model from timm library
         self.vit_backbone = create_model(
             model_name,
@@ -230,9 +227,9 @@ class ViTSiameseEmbedding(EmbeddingNet):
         Returns:
             Normalized embeddings of shape (batch_size, embedding_dim)
         """
-        # Resize input to 224x224 if needed
+        # Resize input to 224x224 if needed (using interpolate for MPS compatibility)
         if x.shape[2] != 224 or x.shape[3] != 224:
-            x = self.resize(x)
+            x = F.interpolate(x, size=(224, 224), mode='bilinear', align_corners=False)
 
         # Extract features from ViT backbone
         features = self.vit_backbone(x)
