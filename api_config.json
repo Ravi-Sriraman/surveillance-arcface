@@ -1,0 +1,9 @@
+{
+  "model_path": "experiments_metric/resnet50_arcface_20251022_174637/models/best_model.pth",
+  "database_path": "experiments_metric/resnet50_arcface_20251022_174637/face_database.pkl",
+  "model_type": "resnet50",
+  "embedding_dim": 512,
+  "threshold": 0.5,
+  "confidence_threshold": 0.3,
+  "top_k": 3
+}
