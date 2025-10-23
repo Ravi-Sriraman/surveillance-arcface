@@ -7,6 +7,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torchvision.models as models
+from timm import create_model
 
 
 class EmbeddingNet(nn.Module):
@@ -166,6 +167,125 @@ class MobileNetEmbedding(EmbeddingNet):
         return x
 
 
+class ViTSiameseEmbedding(EmbeddingNet):
+    """
+    Vision Transformer (ViT) based Siamese Network for Face Recognition
+
+    Uses a pre-trained ViT model as the backbone for extracting face embeddings.
+    The Siamese architecture allows for learning similarity between face pairs.
+    """
+
+    def __init__(self, embedding_dim=512, pretrained=True,
+                 model_name='vit_small_patch16_224', dropout_rate=0.1):
+        """
+        Args:
+            embedding_dim: Dimension of the output embedding vector
+            pretrained: Whether to use pretrained ViT weights
+            model_name: ViT model variant ('vit_tiny_patch16_224', 'vit_small_patch16_224',
+                       'vit_base_patch16_224', 'vit_large_patch16_224')
+            dropout_rate: Dropout rate for regularization
+        """
+        super(ViTSiameseEmbedding, self).__init__(embedding_dim)
+
+        # ViT requires 224x224 input, so we add an adaptive resize layer
+        self.resize = nn.AdaptiveAvgPool2d((224, 224))
+
+        # Load pretrained ViT model from timm library
+        self.vit_backbone = create_model(
+            model_name,
+            pretrained=pretrained,
+            num_classes=0  # Remove classification head
+        )
+
+        # Get the feature dimension from ViT model
+        if 'tiny' in model_name:
+            vit_feature_dim = 192
+        elif 'small' in model_name:
+            vit_feature_dim = 384
+        elif 'base' in model_name:
+            vit_feature_dim = 768
+        elif 'large' in model_name:
+            vit_feature_dim = 1024
+        else:
+            # Default to base model dimension
+            vit_feature_dim = 768
+
+        # Embedding projection head
+        self.embedding_head = nn.Sequential(
+            nn.Linear(vit_feature_dim, 1024),
+            nn.BatchNorm1d(1024),
+            nn.ReLU(inplace=True),
+            nn.Dropout(dropout_rate),
+            nn.Linear(1024, embedding_dim),
+            nn.BatchNorm1d(embedding_dim)
+        )
+
+    def forward(self, x):
+        """
+        Forward pass through ViT backbone and embedding head
+
+        Args:
+            x: Input tensor of shape (batch_size, 3, H, W)
+
+        Returns:
+            Normalized embeddings of shape (batch_size, embedding_dim)
+        """
+        # Resize input to 224x224 if needed
+        if x.shape[2] != 224 or x.shape[3] != 224:
+            x = self.resize(x)
+
+        # Extract features from ViT backbone
+        features = self.vit_backbone(x)
+
+        # Project to embedding space
+        embeddings = self.embedding_head(features)
+
+        # L2 normalize embeddings for cosine similarity
+        embeddings = F.normalize(embeddings, p=2, dim=1)
+
+        return embeddings
+
+    def forward_pair(self, x1, x2):
+        """
+        Forward pass for a pair of images (Siamese network)
+
+        Args:
+            x1: First image tensor of shape (batch_size, 3, H, W)
+            x2: Second image tensor of shape (batch_size, 3, H, W)
+
+        Returns:
+            Tuple of (embedding1, embedding2)
+        """
+        emb1 = self.forward(x1)
+        emb2 = self.forward(x2)
+        return emb1, emb2
+
+    def compute_similarity(self, x1, x2, metric='cosine'):
+        """
+        Compute similarity between two images
+
+        Args:
+            x1: First image tensor
+            x2: Second image tensor
+            metric: Similarity metric ('cosine' or 'euclidean')
+
+        Returns:
+            Similarity scores
+        """
+        emb1, emb2 = self.forward_pair(x1, x2)
+
+        if metric == 'cosine':
+            # Cosine similarity (embeddings are already normalized)
+            similarity = torch.sum(emb1 * emb2, dim=1)
+        elif metric == 'euclidean':
+            # Euclidean distance
+            similarity = -torch.norm(emb1 - emb2, p=2, dim=1)
+        else:
+            raise ValueError(f"Unknown metric: {metric}")
+
+        return similarity
+
+
 class EmbeddingNetWithClassifier(nn.Module):
     """
     Wrapper that adds a classification head to embedding network
@@ -195,7 +315,8 @@ def create_embedding_model(model_type='custom_cnn', embedding_dim=512,
     Factory function to create embedding models
 
     Args:
-        model_type: Type of model ('custom_cnn', 'resnet18', 'resnet50', 'mobilenet')
+        model_type: Type of model ('custom_cnn', 'resnet18', 'resnet50', 'mobilenet',
+                   'vit_tiny', 'vit_small', 'vit_base', 'vit_large')
         embedding_dim: Dimension of output embeddings
         pretrained: Use pretrained weights
         num_classes: If provided, adds classification head
@@ -214,6 +335,20 @@ def create_embedding_model(model_type='custom_cnn', embedding_dim=512,
         )
     elif model_type == 'mobilenet':
         embedding_net = MobileNetEmbedding(embedding_dim=embedding_dim, pretrained=pretrained)
+    elif model_type in ['vit_tiny', 'vit_small', 'vit_base', 'vit_large']:
+        # Map to timm model names
+        vit_model_names = {
+            'vit_tiny': 'vit_tiny_patch16_224',
+            'vit_small': 'vit_small_patch16_224',
+            'vit_base': 'vit_base_patch16_224',
+            'vit_large': 'vit_large_patch16_224'
+        }
+        embedding_net = ViTSiameseEmbedding(
+            embedding_dim=embedding_dim,
+            pretrained=pretrained,
+            model_name=vit_model_names[model_type],
+            dropout_rate=kwargs.get('dropout_rate', 0.1)
+        )
     else:
         raise ValueError(f"Unknown model type: {model_type}")
 
