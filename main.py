@@ -215,7 +215,8 @@ if __name__ == "__main__":
 
     # Model arguments
     parser.add_argument('--model_type', type=str, default='resnet50',
-                       choices=['custom_cnn', 'resnet18', 'resnet34', 'resnet50', 'mobilenet'],
+                       choices=['custom_cnn', 'resnet18', 'resnet34', 'resnet50', 'resnet101',
+                               'mobilenet', 'vit_tiny', 'vit_small', 'vit_base', 'vit_large'],
                        help='Type of model architecture')
     parser.add_argument('--embedding_dim', type=int, default=512,
                        help='Dimension of face embeddings')

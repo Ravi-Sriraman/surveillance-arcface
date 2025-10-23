@@ -62,6 +62,13 @@ All models output L2-normalized embeddings:
 - `FaceEmbeddingCNN`: Custom CNN (512-d embeddings)
 - `ResNetEmbedding`: ResNet18/34/50/101
 - `MobileNetEmbedding`: Lightweight for mobile
+- `ViTSiameseEmbedding`: **NEW!** Vision Transformer (ViT) - Best accuracy
+  - `vit_tiny`: 6M params, fast inference
+  - `vit_small`: 23M params, balanced (recommended)
+  - `vit_base`: 86M params, high accuracy
+  - `vit_large`: 307M params, best accuracy
+
+📖 **For ViT usage guide, see [VIT_SIAMESE_GUIDE.md](VIT_SIAMESE_GUIDE.md)**
 
 ### 3. Training (`train_metric_learning.py`)
 
@@ -120,10 +127,25 @@ python main_metric_learning.py \
     --epochs 50
 ```
 
-### 3. Build Face Database Only
+### 3. Train with ViT-Siamese (Best Accuracy) 🆕
 
 ```bash
-python main_metric_learning.py \
+python main.py \
+    --train \
+    --loss_type arcface \
+    --model_type vit_small \
+    --pretrained \
+    --embedding_dim 512 \
+    --epochs 30 \
+    --lr 0.0001 \
+    --build_database \
+    --visualize
+```
+
+### 4. Build Face Database Only
+
+```bash
+python main.py \
     --build_database \
     --checkpoint ./experiments_metric/resnet50_arcface_20231022/models/best_model.pth \
     --model_type resnet50 \
@@ -324,6 +346,10 @@ python main_metric_learning.py --train --loss_type cosineface --margin 0.35 --sc
 | ResNet18 | ~11M | Fast | Very Good | 512 |
 | ResNet50 | ~24M | Medium | Excellent | 512 |
 | Custom CNN | ~25M | Medium | Good | 512 |
+| **ViT-Tiny** 🆕 | **~6M** | **Fast** | **Very Good** | **512** |
+| **ViT-Small** 🆕 | **~23M** | **Medium** | **Excellent** | **512** |
+| **ViT-Base** 🆕 | **~86M** | **Slow** | **Outstanding** | **512** |
+| **ViT-Large** 🆕 | **~307M** | **Very Slow** | **Best** | **512** |
 
 ## Performance Tips
 
