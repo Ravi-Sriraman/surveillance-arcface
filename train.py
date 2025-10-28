@@ -15,9 +15,7 @@ from tqdm import tqdm
 import matplotlib.pyplot as plt
 
 from embedding_model import create_embedding_model, count_parameters
-from metric_learning_losses import (TripletLoss, OnlineTripletLoss, ArcFaceLoss,
-                                     CosineFaceLoss, CenterLoss)
-from triplet_sampler import PKSampler, batch_hard_triplet_loss
+from metric_learning_losses import ArcFaceLoss
 
 
 class MetricLearningTrainer:
@@ -42,7 +40,7 @@ class MetricLearningTrainer:
             'learning_rates': []
         }
 
-    def train_epoch(self, train_loader, criterion, optimizer, loss_type='triplet'):
+    def train_epoch(self, train_loader, criterion, optimizer):
         """Train for one epoch"""
         self.model.train()
         running_loss = 0.0
@@ -60,15 +58,8 @@ class MetricLearningTrainer:
             else:
                 embeddings = self.model(images)
 
-            # Compute loss based on type
-            if loss_type == 'arcface' or loss_type == 'cosineface':
-                loss = criterion(embeddings, labels)
-            elif loss_type == 'triplet_online':
-                loss = criterion(embeddings, labels)
-            elif loss_type == 'triplet_hard':
-                loss = batch_hard_triplet_loss(embeddings, labels, margin=0.2)
-            else:
-                raise ValueError(f"Unknown loss type: {loss_type}")
+            # Compute ArcFace loss
+            loss = criterion(embeddings, labels)
 
             # Backward pass
             loss.backward()
@@ -82,7 +73,7 @@ class MetricLearningTrainer:
         epoch_loss = running_loss / num_batches
         return epoch_loss
 
-    def validate(self, val_loader, criterion, loss_type='triplet'):
+    def validate(self, val_loader, criterion):
         """Validate the model"""
         self.model.eval()
         running_loss = 0.0
@@ -98,15 +89,8 @@ class MetricLearningTrainer:
                 else:
                     embeddings = self.model(images)
 
-                # Compute loss
-                if loss_type == 'arcface' or loss_type == 'cosineface':
-                    loss = criterion(embeddings, labels)
-                elif loss_type == 'triplet_online':
-                    loss = criterion(embeddings, labels)
-                elif loss_type == 'triplet_hard':
-                    loss = batch_hard_triplet_loss(embeddings, labels, margin=0.2)
-                else:
-                    raise ValueError(f"Unknown loss type: {loss_type}")
+                # Compute ArcFace loss
+                loss = criterion(embeddings, labels)
 
                 running_loss += loss.item()
                 num_batches += 1
@@ -115,76 +99,45 @@ class MetricLearningTrainer:
         return epoch_loss
 
     def train(self, train_loader, val_loader, num_epochs=50, learning_rate=0.001,
-              loss_type='arcface', optimizer_type='adam', scheduler_type='reduce_on_plateau',
-              weight_decay=1e-4, early_stopping_patience=10, **loss_kwargs):
+              optimizer_type='adam', scheduler_type='reduce_on_plateau',
+              weight_decay=1e-4, early_stopping_patience=10, scale=30.0, margin=0.50):
         """
-        Complete training loop
+        Complete training loop with ArcFace loss
 
         Args:
             train_loader: Training data loader
             val_loader: Validation data loader
             num_epochs: Number of epochs
             learning_rate: Initial learning rate
-            loss_type: Type of loss ('triplet_online', 'triplet_hard', 'arcface', 'cosineface')
             optimizer_type: Type of optimizer
             scheduler_type: Type of scheduler
             weight_decay: L2 regularization
             early_stopping_patience: Patience for early stopping
-            **loss_kwargs: Additional arguments for loss function
+            scale: ArcFace scale parameter
+            margin: ArcFace margin parameter
         """
-        # Create loss function
-        if loss_type == 'triplet_online':
-            criterion = OnlineTripletLoss(
-                margin=loss_kwargs.get('margin', 0.2),
-                triplet_selector=loss_kwargs.get('triplet_selector', 'hard')
-            )
-        elif loss_type == 'triplet_hard':
-            criterion = None  # Use batch_hard_triplet_loss directly
-        elif loss_type == 'arcface':
-            # Get embedding dimension from model
-            if hasattr(self.model, 'embedding_net'):
-                embedding_dim = self.model.embedding_net.embedding_dim
-            else:
-                embedding_dim = self.model.embedding_dim
-
-            # Get number of classes from train_loader
-            if hasattr(train_loader.dataset, 'get_num_classes'):
-                num_classes = train_loader.dataset.get_num_classes()
-            else:
-                num_classes = len(set(train_loader.dataset.labels))
-
-            criterion = ArcFaceLoss(
-                embedding_dim=embedding_dim,
-                num_classes=num_classes,
-                scale=loss_kwargs.get('scale', 30.0),
-                margin=loss_kwargs.get('margin', 0.50)
-            ).to(self.device)
-        elif loss_type == 'cosineface':
-            if hasattr(self.model, 'embedding_net'):
-                embedding_dim = self.model.embedding_net.embedding_dim
-            else:
-                embedding_dim = self.model.embedding_dim
-
-            if hasattr(train_loader.dataset, 'get_num_classes'):
-                num_classes = train_loader.dataset.get_num_classes()
-            else:
-                num_classes = len(set(train_loader.dataset.labels))
-
-            criterion = CosineFaceLoss(
-                embedding_dim=embedding_dim,
-                num_classes=num_classes,
-                scale=loss_kwargs.get('scale', 30.0),
-                margin=loss_kwargs.get('margin', 0.35)
-            ).to(self.device)
+        # Get embedding dimension from model
+        if hasattr(self.model, 'embedding_net'):
+            embedding_dim = self.model.embedding_net.embedding_dim
         else:
-            raise ValueError(f"Unknown loss type: {loss_type}")
+            embedding_dim = self.model.embedding_dim
 
-        # Optimizer
-        if loss_type in ['arcface', 'cosineface']:
-            # Need to optimize both model and loss parameters
-            params = list(self.model.parameters()) + list(criterion.parameters())
+        # Get number of classes from train_loader
+        if hasattr(train_loader.dataset, 'get_num_classes'):
+            num_classes = train_loader.dataset.get_num_classes()
         else:
-            params = self.model.parameters()
+            num_classes = len(set(train_loader.dataset.labels))
+
+        # Create ArcFace loss
+        criterion = ArcFaceLoss(
+            embedding_dim=embedding_dim,
+            num_classes=num_classes,
+            scale=scale,
+            margin=margin
+        ).to(self.device)
+
+        # Optimizer - need to optimize both model and loss parameters
+        params = list(self.model.parameters()) + list(criterion.parameters())
 
         if optimizer_type == 'adam':
             optimizer = optim.Adam(params, lr=learning_rate, weight_decay=weight_decay)
@@ -209,8 +162,7 @@ class MetricLearningTrainer:
         epochs_without_improvement = 0
         best_model_path = os.path.join(self.save_dir, 'best_model.pth')
 
-        print(f"\nStarting metric learning training for {num_epochs} epochs...")
-        print(f"Loss type: {loss_type}")
+        print(f"\nStarting ArcFace training for {num_epochs} epochs...")
         print(f"Optimizer: {optimizer_type}, Scheduler: {scheduler_type}")
         print(f"Device: {self.device}\n")
 
@@ -218,10 +170,10 @@ class MetricLearningTrainer:
             start_time = time.time()
 
             # Train
-            train_loss = self.train_epoch(train_loader, criterion, optimizer, loss_type)
+            train_loss = self.train_epoch(train_loader, criterion, optimizer)
 
             # Validate
-            val_loss = self.validate(val_loader, criterion, loss_type)
+            val_loss = self.validate(val_loader, criterion)
 
             # Update learning rate
             current_lr = optimizer.param_groups[0]['lr']
@@ -253,11 +205,9 @@ class MetricLearningTrainer:
                     'model_state_dict': self.model.state_dict(),
                     'optimizer_state_dict': optimizer.state_dict(),
                     'val_loss': val_loss,
-                    'loss_type': loss_type,
+                    'loss_type': 'arcface',
+                    'criterion_state_dict': criterion.state_dict()
                 }
-
-                if loss_type in ['arcface', 'cosineface']:
-                    save_dict['criterion_state_dict'] = criterion.state_dict()
 
                 torch.save(save_dict, best_model_path)
                 print(f"*** New best model saved with val_loss: {val_loss:.4f} ***")
@@ -277,7 +227,7 @@ class MetricLearningTrainer:
         torch.save({
             'model_state_dict': self.model.state_dict(),
             'history': self.history,
-            'loss_type': loss_type,
+            'loss_type': 'arcface',
         }, final_model_path)
 
         print(f"\nTraining complete!")
@@ -330,7 +280,7 @@ if __name__ == "__main__":
     loaders = create_data_loaders(data_dir, batch_size=32, num_workers=2)
 
     # Create embedding model
-    model = create_embedding_model('resnet18', embedding_dim=512,
+    model = create_embedding_model('resnet50', embedding_dim=512,
                                   pretrained=False, num_classes=None)
 
     print(f"Model parameters: {count_parameters(model):,}")
@@ -340,5 +290,4 @@ if __name__ == "__main__":
 
     # Test training with ArcFace
     print("\nTesting ArcFace training for 2 epochs...")
-    trainer.train(loaders['train'], loaders['val'], num_epochs=2,
-                 loss_type='arcface', learning_rate=0.001)
+    trainer.train(loaders['train'], loaders['val'], num_epochs=2, learning_rate=0.001)

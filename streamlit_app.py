@@ -135,26 +135,36 @@ def check_api_status():
 
 def display_alert(result):
     """Display alert box when face is recognized"""
+    # Initialize session state for tracking last alerted person
+    if 'last_alerted_person' not in st.session_state:
+        st.session_state.last_alerted_person = None
+
     if result and result.get("recognized"):
         matches = result.get("matches", [])
         if matches:
             person = matches[0]
+            person_name = person['name']
+
             st.markdown(f"""
             <div class="alert-box alert-recognized">
-                🎯 RECOGNIZED: {person['name']}
+                🎯 RECOGNIZED: {person_name}
                 <br>
                 Confidence: {person['confidence']*100:.1f}%
             </div>
             """, unsafe_allow_html=True)
 
-            # Play sound (optional)
-            st.audio("data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBTGH0fPTgjMGHm7A7+OZSA0PVKno7KpXFApEmuT0wG8cBTSI0/PWhTQG", autoplay=True)
+            # Play sound only when a new person is recognized (avoid duplicate audio elements)
+            if st.session_state.last_alerted_person != person_name:
+                st.audio("data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBTGH0fPTgjMGHm7A7+OZSA0PVKno7KpXFApEmuT0wG8cBTSI0/PWhTQG", autoplay=True)
+                st.session_state.last_alerted_person = person_name
     elif result and not result.get("recognized"):
         st.markdown("""
         <div class="alert-box alert-unknown">
             ⚠️ UNKNOWN PERSON DETECTED
         </div>
         """, unsafe_allow_html=True)
+        # Reset last alerted person when unknown face detected
+        st.session_state.last_alerted_person = None
 
 
 def main():
@@ -260,7 +270,7 @@ def main():
                 for idx, uploaded_file in enumerate(uploaded_files[:3]):
                     with cols[idx]:
                         image = Image.open(uploaded_file)
-                        st.image(image, caption=f"Image {idx+1}", use_column_width=True)
+                        st.image(image, caption=f"Image {idx+1}", use_container_width=True)
 
                 if len(uploaded_files) > 3:
                     st.caption(f"...and {len(uploaded_files) - 3} more image(s)")
@@ -362,7 +372,7 @@ def main():
 
                 # Display frame
                 frame_rgb = cv2.cvtColor(processed_frame, cv2.COLOR_BGR2RGB)
-                camera_placeholder.image(frame_rgb, channels="RGB", use_column_width=True)
+                camera_placeholder.image(frame_rgb, channels="RGB", use_container_width=True)
 
                 # Display alert
                 with alert_placeholder.container():

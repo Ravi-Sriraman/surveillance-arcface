@@ -31,7 +31,7 @@ def main(args):
     print("=" * 70)
     print(f"Device: {device}")
     print(f"Model: {args.model_type}")
-    print(f"Loss: {args.loss_type}")
+    print(f"Loss: ArcFace")
     print(f"Embedding dimension: {args.embedding_dim}")
     print("=" * 70 + "\n")
 
@@ -53,7 +53,7 @@ def main(args):
 
     # Create output directory
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_dir = os.path.join(args.output_dir, f"{args.model_type}_{args.loss_type}_{timestamp}")
+    output_dir = os.path.join(args.output_dir, f"{args.model_type}_arcface_{timestamp}")
     os.makedirs(output_dir, exist_ok=True)
 
     model_dir = os.path.join(output_dir, 'models')
@@ -88,14 +88,16 @@ def main(args):
             'image_size': args.image_size,
             'learning_rate': args.lr,
             'num_epochs': args.epochs,
-            'loss_type': args.loss_type,
+            'loss_type': 'arcface',
             'optimizer': args.optimizer,
             'scheduler': args.scheduler,
             'pretrained': args.pretrained,
             'weight_decay': args.weight_decay,
             'device': str(device),
             'num_parameters': num_params,
-            'timestamp': timestamp
+            'timestamp': timestamp,
+            'arcface_scale': args.scale,
+            'arcface_margin': args.margin
         }
 
         with open(os.path.join(output_dir, 'config.json'), 'w') as f:
@@ -104,27 +106,18 @@ def main(args):
         # Create trainer
         trainer = MetricLearningTrainer(model, device, save_dir=model_dir)
 
-        # Train
-        loss_kwargs = {}
-        if args.loss_type in ['triplet_online', 'triplet_hard']:
-            loss_kwargs['margin'] = args.margin
-        if args.loss_type == 'triplet_online':
-            loss_kwargs['triplet_selector'] = args.triplet_selector
-        if args.loss_type in ['arcface', 'cosineface']:
-            loss_kwargs['scale'] = args.scale
-            loss_kwargs['margin'] = args.margin
-
+        # Train with ArcFace loss
         history = trainer.train(
             train_loader=loaders['train'],
             val_loader=loaders['val'],
             num_epochs=args.epochs,
             learning_rate=args.lr,
-            loss_type=args.loss_type,
             optimizer_type=args.optimizer,
             scheduler_type=args.scheduler,
             weight_decay=args.weight_decay,
             early_stopping_patience=args.patience,
-            **loss_kwargs
+            scale=args.scale,
+            margin=args.margin
         )
 
         # Plot training history
@@ -215,9 +208,8 @@ if __name__ == "__main__":
 
     # Model arguments
     parser.add_argument('--model_type', type=str, default='resnet50',
-                       choices=['custom_cnn', 'resnet18', 'resnet34', 'resnet50', 'resnet101',
-                               'mobilenet', 'vit_tiny', 'vit_small', 'vit_base', 'vit_large'],
-                       help='Type of model architecture')
+                       choices=['resnet50'],
+                       help='Type of model architecture (only ResNet-50 supported)')
     parser.add_argument('--embedding_dim', type=int, default=512,
                        help='Dimension of face embeddings')
     parser.add_argument('--pretrained', action='store_true',
@@ -230,7 +222,7 @@ if __name__ == "__main__":
                        help='Train the model')
     parser.add_argument('--epochs', type=int, default=50,
                        help='Number of training epochs')
-    parser.add_argument('--lr', type=float, default=0.001,
+    parser.add_argument('--lr', type=float, default=0.0001,
                        help='Learning rate')
     parser.add_argument('--optimizer', type=str, default='adam',
                        choices=['adam', 'sgd', 'adamw'],
@@ -243,17 +235,11 @@ if __name__ == "__main__":
     parser.add_argument('--patience', type=int, default=10,
                        help='Early stopping patience')
 
-    # Loss arguments
-    parser.add_argument('--loss_type', type=str, default='arcface',
-                       choices=['triplet_online', 'triplet_hard', 'arcface', 'cosineface'],
-                       help='Type of metric learning loss')
-    parser.add_argument('--margin', type=float, default=0.2,
-                       help='Margin for triplet loss or ArcFace')
+    # ArcFace loss arguments
+    parser.add_argument('--margin', type=float, default=0.50,
+                       help='Margin for ArcFace loss')
     parser.add_argument('--scale', type=float, default=30.0,
-                       help='Scale parameter for ArcFace/CosineFace')
-    parser.add_argument('--triplet_selector', type=str, default='hard',
-                       choices=['hard', 'semi-hard', 'all'],
-                       help='Triplet selection strategy')
+                       help='Scale parameter for ArcFace loss')
 
     # Database arguments
     parser.add_argument('--build_database', action='store_true',
